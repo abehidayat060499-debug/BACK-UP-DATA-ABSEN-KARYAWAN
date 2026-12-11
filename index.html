@@ -215,9 +215,15 @@
           <h2 id="empHeaderName" class="text-lg font-extrabold mt-0.5 leading-tight">Nama Karyawan</h2>
           <p id="empHeaderRole" class="text-xs text-brand-100">Staf Operasional</p>
         </div>
-        <button onclick="logout()" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white" title="Keluar">
-          <i data-lucide="log-out" class="w-4 h-4"></i>
-        </button>
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="loadKaryawanDashboard(false)" class="px-2.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold flex items-center gap-1" title="Sinkronkan Data Server">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            <span>Refresh</span>
+          </button>
+          <button onclick="logout()" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white" title="Keluar">
+            <i data-lucide="log-out" class="w-4 h-4"></i>
+          </button>
+        </div>
       </div>
 
       <!-- Jam Server & Shift Info (Jadwal Libur Manager Disembunyikan dari Karyawan) -->
@@ -438,7 +444,12 @@
         </div>
 
         <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs space-y-3">
-          <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Riwayat Pengajuan Saya</h3>
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Riwayat Pengajuan Saya</h3>
+            <button type="button" onclick="loadKaryawanDashboard(false)" class="text-[11px] font-bold text-brand-600 hover:underline flex items-center gap-1">
+              <i data-lucide="refresh-cw" class="w-3 h-3"></i> Cek Status Terbaru
+            </button>
+          </div>
           <div id="empPengajuanList" class="space-y-2.5 text-xs"></div>
         </div>
       </div>
@@ -930,7 +941,7 @@
 
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         const controller = new AbortController();
-        const timeoutMs = hasLargePayload ? 22000 : 14000;
+        const timeoutMs = hasLargePayload ? 30000 : 18000;
         const timer = setTimeout(() => controller.abort(), timeoutMs);
 
         try {
@@ -1297,6 +1308,7 @@
       const pSelect = document.getElementById("empPeriodSelect");
       pSelect.innerHTML = periods.map((p, idx) => `<option value="${idx}">${p.label}</option>`).join("");
 
+      togglePengajuanFields();
       renderEmpAllSections();
       startEmpGPS();
     }
@@ -1344,6 +1356,9 @@
       document.getElementById("empTabAbsen").classList.toggle("hidden", tab !== "absen");
       document.getElementById("empTabKalender").classList.toggle("hidden", tab !== "kalender");
       document.getElementById("empTabPengajuan").classList.toggle("hidden", tab !== "pengajuan");
+      if (tab === "pengajuan" || tab === "kalender") {
+        loadKaryawanDashboard(true);
+      }
 
       ["absen", "kalender", "pengajuan"].forEach((t) => {
         const btn = document.getElementById("navEmp" + t.charAt(0).toUpperCase() + t.slice(1));
@@ -1834,7 +1849,7 @@
       const tglSelesai = jenis === "SAKIT"
         ? (document.getElementById("reqTglSelesai").value || tglMulai)
         : tglMulai;
-      const jamKoreksi = document.getElementById("reqJamKoreksi").value;
+      const jamKoreksi = jenis === "KOREKSI_PULANG" ? document.getElementById("reqJamKoreksi").value : "";
       const alasan = document.getElementById("reqAlasan").value.trim();
 
       if (!tglMulai) return showToast("Pilih tanggal terlebih dahulu.", "error");
@@ -1899,13 +1914,16 @@
           ? `<span class="line-through text-slate-400">${p.tanggal_mulai}</span> → <strong class="text-emerald-700">${p.tanggal_disetujui}</strong>`
           : (p.tanggal_mulai === p.tanggal_selesai ? p.tanggal_mulai : `${p.tanggal_mulai} s/d ${p.tanggal_selesai}`);
 
+        const jenisMap = { LIBUR: "LIBUR MINGGUAN", SAKIT: "SAKIT", KOREKSI_PULANG: "KOREKSI PULANG" };
+        const jenisLabel = jenisMap[p.jenis_pengajuan] || (p.jenis_pengajuan || "LIBUR MINGGUAN").replace(/_/g, " ");
+        const jamClean = (p.jenis_pengajuan === "KOREKSI_PULANG" && p.jam_koreksi) ? String(p.jam_koreksi).slice(0, 5) : "";
         return `
           <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
             <div class="flex items-center justify-between">
-              <span class="font-extrabold text-slate-800">${p.jenis_pengajuan.replace("_", " ")}</span>
+              <span class="font-extrabold text-slate-800">${jenisLabel}</span>
               <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${badge}">${p.status_approval}</span>
             </div>
-            <p class="text-slate-600">Tanggal: ${tglText} ${p.jam_koreksi ? `(Jam ${p.jam_koreksi})` : ""}</p>
+            <p class="text-slate-600">Tanggal: ${tglText} ${jamClean ? `• Jam Pulang: <strong>${jamClean} WIB</strong>` : ""}</p>
             ${p.alasan && p.alasan !== "-" ? `<p class="text-slate-500 italic">"${p.alasan}"</p>` : ""}
             ${p.catatan_manager ? `<p class="text-brand-700 font-semibold">Catatan Manager: ${p.catatan_manager}</p>` : ""}
           </div>
@@ -2026,7 +2044,10 @@
         const emp = empMap[l.id_karyawan] || { nama_karyawan: l.id_karyawan, no_pegawai: "-" };
         const isTelatOrAwal = l.status_masuk === "TELAT" || l.status_pulang === "PULANG AWAL";
         const badge = isTelatOrAwal ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800";
-        const statusLabel = isTelatOrAwal ? `${l.status_masuk || ""} ${l.status_pulang === "PULANG AWAL" ? "• PULANG AWAL" : ""}` : "TEPAT WAKTU";
+        const parts = [];
+        if (l.status_masuk === "TELAT") parts.push("TELAT");
+        if (l.status_pulang === "PULANG AWAL") parts.push("PULANG AWAL");
+        const statusLabel = parts.length > 0 ? parts.join(" • ") : "TEPAT WAKTU";
 
         return `
           <tr class="hover:bg-slate-50">
@@ -2071,12 +2092,15 @@
         if (p.status_approval === "APPROVED") statusBadge = "bg-emerald-100 text-emerald-800";
         if (p.status_approval === "REJECTED") statusBadge = "bg-rose-100 text-rose-800";
 
+        const jenisMap = { LIBUR: "LIBUR MINGGUAN", SAKIT: "SAKIT", KOREKSI_PULANG: "KOREKSI PULANG" };
+        const jenisLabel = jenisMap[p.jenis_pengajuan] || (p.jenis_pengajuan || "LIBUR MINGGUAN").replace(/_/g, " ");
+        const jamClean = (p.jenis_pengajuan === "KOREKSI_PULANG" && p.jam_koreksi) ? String(p.jam_koreksi).slice(0, 5) : "";
         return `
           <div class="p-4 rounded-2xl border ${isPending ? "border-brand-200 bg-brand-50/30" : "border-slate-200 bg-white"} space-y-2.5 text-xs">
             <div class="flex items-start justify-between gap-2">
               <div>
-                <span class="font-extrabold text-sm text-slate-900">${p.nama_karyawan}</span>
-                <span class="ml-1.5 px-2 py-0.5 rounded-md bg-slate-200 text-slate-800 text-[10px] font-bold">${p.jenis_pengajuan.replace("_", " ")}</span>
+                <span class="font-extrabold text-sm text-slate-900">${p.nama_karyawan || "Karyawan"}</span>
+                <span class="ml-1.5 px-2 py-0.5 rounded-md bg-slate-200 text-slate-800 text-[10px] font-bold">${jenisLabel}</span>
               </div>
               <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${statusBadge}">${p.status_approval}</span>
             </div>
@@ -2085,7 +2109,7 @@
 
             <p class="text-slate-700">
               Tanggal: <strong>${p.tanggal_mulai === p.tanggal_selesai ? p.tanggal_mulai : `${p.tanggal_mulai} s/d ${p.tanggal_selesai}`}</strong>
-              ${p.jam_koreksi ? ` • Ajuan Jam Pulang: <strong>${p.jam_koreksi}</strong>` : ""}
+              ${jamClean ? ` • Ajuan Jam Pulang: <strong>${jamClean} WIB</strong>` : ""}
             </p>
             ${p.alasan && p.alasan !== "-" ? `<p class="text-slate-600 italic">"${p.alasan}"</p>` : ""}
             ${p.lampiran_url ? `<a href="${p.lampiran_url}" target="_blank" class="inline-flex items-center gap-1 text-brand-600 font-bold underline"><i data-lucide="file-image" class="w-3.5 h-3.5"></i> Lihat Foto Surat Dokter</a>` : ""}
@@ -2119,6 +2143,22 @@
         catatan = document.getElementById(`shiftNote_${idPengajuan}`)?.value || "Jadwal libur disesuaikan oleh Manager";
       }
 
+      // Update tampilan langsung (instan) sebelum server selesai membalas
+      const targetItem = (STATE.mgrData.pengajuan_list || []).find((x) => x.id_pengajuan === idPengajuan);
+      const prevBackup = targetItem ? { ...targetItem } : null;
+      if (targetItem) {
+        targetItem.status_approval = keputusan;
+        if (tglGeser) targetItem.tanggal_disetujui = tglGeser;
+        if (catatan) targetItem.catatan_manager = catatan;
+        if (STATE.mgrData.stats && STATE.mgrData.stats.antrean_approval > 0) {
+          STATE.mgrData.stats.antrean_approval -= 1;
+        }
+        renderManagerKPIs();
+        renderManagerApprovals();
+      }
+
+      showToast("Menyimpan keputusan ke server...", "info");
+
       try {
         const res = await callApi({
           action: "APPROVE_PENGAJUAN",
@@ -2127,14 +2167,13 @@
           keputusan: keputusan,
           tanggal_geser: tglGeser,
           catatan_manager: catatan
-        }, {
-          loaderTitle: "Menyimpan Keputusan Approval...",
-          loaderSub: "Memperbarui status pengajuan karyawan...",
-          successMsg: "Status Pengajuan Diperbarui!"
-        });
+        }, { silent: true });
         STATE.mgrData = res.dashboard;
         renderManagerAllSections();
+        showToast("Status pengajuan berhasil disimpan!", "success");
       } catch (err) {
+        if (targetItem && prevBackup) Object.assign(targetItem, prevBackup);
+        loadManagerDashboard(true);
         showToast(err.message, "error");
       }
     }
@@ -2597,9 +2636,29 @@ ${l.status_pulang || ""}`,
         setTimeout(() => {
           hideStatusModal();
           resolve();
-        }, 1200);
+        }, 700);
       });
     }
+
+    // Auto-sync latar belakang tanpa mengganggu layar (setiap 25 detik & saat pindah tab)
+    setInterval(() => {
+      if (document.hidden) return;
+      if (STATE.role === "KARYAWAN" && STATE.karyawan) {
+        loadKaryawanDashboard(true);
+      } else if (STATE.role === "MANAGER" && STATE.unit) {
+        loadManagerDashboard(true);
+      }
+    }, 25000);
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) {
+        if (STATE.role === "KARYAWAN" && STATE.karyawan) {
+          loadKaryawanDashboard(true);
+        } else if (STATE.role === "MANAGER" && STATE.unit) {
+          loadManagerDashboard(true);
+        }
+      }
+    });
 
     function hideStatusModal() {
       const modal = document.getElementById("globalLoader");
