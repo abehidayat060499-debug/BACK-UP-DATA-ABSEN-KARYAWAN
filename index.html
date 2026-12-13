@@ -1243,7 +1243,7 @@
       try {
         const res = await callApi({
           action: "REGISTER_UNIT",
-          token: document.getElementById("regToken").value,
+          token: document.getElementById("regToken").value.trim().toUpperCase(),
           nama_unit: document.getElementById("regNamaUnit").value,
           nama_manager: document.getElementById("regNamaManager").value,
           pin_manager: document.getElementById("regPinManager").value,
