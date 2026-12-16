@@ -663,6 +663,7 @@
                 <th class="py-3 px-3 text-center">Rapor Telat / Pulang Awal</th>
                 <th class="py-3 px-3 text-center">Hari Diakui (Basis <span id="lblBasisPembagi">25</span>)</th>
                 <th class="py-3 px-3 text-right">Rasio Pro-Rate</th>
+                <th class="py-3 px-3">Keterangan / Catatan Evaluasi</th>
               </tr>
             </thead>
             <tbody id="mgrProrateTableBody" class="divide-y divide-slate-100"></tbody>
@@ -821,6 +822,17 @@
           </div>
           <p id="camPreviewCoords" class="text-[9px] font-mono text-sky-200 truncate">GPS: -, - • Jarak: -m</p>
         </div>
+      </div>
+
+      <div id="camEarlyCheckoutBox" class="hidden px-3 pt-2.5 pb-1 bg-slate-900 border-t border-amber-500/40 shrink-0 space-y-1.5">
+        <div class="flex items-center justify-between text-[11px]">
+          <span class="font-extrabold text-amber-300 flex items-center gap-1">
+            <i data-lucide="clock-alert" class="w-3.5 h-3.5"></i> Izin Pulang Cepat (&lt; <span id="camJamPulangNormal">17:00</span> WIB)
+          </span>
+          <span class="text-[10px] text-amber-200/80">Wajib Approval Manager</span>
+        </div>
+        <input type="text" id="camEarlyCheckoutReason" placeholder="Tuliskan alasan pulang lebih awal (misal: urusan keluarga / sakit)..."
+          class="w-full rounded-xl border border-amber-400/50 bg-slate-800 text-white placeholder-slate-400 px-3 py-2 text-xs focus:border-amber-400 focus:outline-none" />
       </div>
 
       <div class="p-3 bg-slate-900 flex items-center justify-center shrink-0">
@@ -1124,6 +1136,14 @@ async function callApi(payload, options = {}) {
         tooEarly: nowMin < openMin,
         tooLate: nowMin > maxMin
       };
+    }
+
+    function isBeforeScheduledCheckout() {
+      const u = STATE.unit || {};
+      const pulangMin = timeStrToMinutes(u.jam_pulang || "17:00");
+      const nowD = getNowWIB();
+      const nowMin = nowD.getHours() * 60 + nowD.getMinutes();
+      return nowMin < pulangMin;
     }
 
     document.addEventListener("DOMContentLoaded", async () => {
@@ -1601,9 +1621,18 @@ async function callApi(payload, options = {}) {
         btnMasuk.classList.add("hidden");
         btnPulang.classList.remove("hidden");
         doneBox.classList.add("hidden");
-        btnPulang.className = inRange
-          ? "w-full py-4 px-4 rounded-2xl bg-brand-600 hover:bg-brand-700 active:scale-[0.99] text-white font-extrabold text-sm shadow-lg shadow-brand-600/25 transition flex items-center justify-center gap-2.5"
-          : "w-full py-4 px-4 rounded-2xl bg-slate-200 text-slate-500 font-extrabold text-sm transition flex items-center justify-center gap-2.5";
+        const earlyOut = !isSim && isBeforeScheduledCheckout();
+        if (earlyOut) {
+          btnPulang.className = inRange
+            ? "w-full py-4 px-4 rounded-2xl bg-amber-500 hover:bg-amber-600 active:scale-[0.99] text-slate-950 font-extrabold text-sm shadow-lg shadow-amber-500/25 transition flex items-center justify-center gap-2.5"
+            : "w-full py-4 px-4 rounded-2xl bg-slate-200 text-slate-500 font-extrabold text-sm transition flex items-center justify-center gap-2.5";
+          btnPulang.innerHTML = `<i data-lucide="clock-alert" class="w-5 h-5"></i><span>AJUKAN PULANG CEPAT (&lt; ${STATE.unit?.jam_pulang || "17:00"})</span>`;
+        } else {
+          btnPulang.className = inRange
+            ? "w-full py-4 px-4 rounded-2xl bg-brand-600 hover:bg-brand-700 active:scale-[0.99] text-white font-extrabold text-sm shadow-lg shadow-brand-600/25 transition flex items-center justify-center gap-2.5"
+            : "w-full py-4 px-4 rounded-2xl bg-slate-200 text-slate-500 font-extrabold text-sm transition flex items-center justify-center gap-2.5";
+          btnPulang.innerHTML = `<i data-lucide="log-out" class="w-5 h-5"></i><span>ABSEN PULANG SEKARANG</span>`;
+        }
       } else {
         btnMasuk.classList.add("hidden");
         btnPulang.classList.add("hidden");
@@ -1665,9 +1694,9 @@ async function callApi(payload, options = {}) {
 
       outTime.textContent = log.jam_pulang || "--:--";
       outNote.textContent = log.jam_pulang ? `${log.status_pulang || "NORMAL"} (${log.jarak_pulang}m)` : "Menunggu absen pulang";
-      outNote.className = log.status_pulang === "PULANG AWAL"
+      outNote.className = (log.status_pulang === "PULANG AWAL" || log.status_pulang === "PULANG CEPAT (PENDING)")
         ? "text-[10px] font-bold text-amber-600 mt-0.5"
-        : "text-[10px] text-slate-500 mt-0.5";
+        : (log.status_pulang === "HADIR (PULANG CEPAT)" ? "text-[10px] font-bold text-emerald-700 mt-0.5" : "text-[10px] text-slate-500 mt-0.5");
 
       if (log.jam_masuk && log.jam_pulang) {
         badge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800";
@@ -1701,12 +1730,22 @@ async function openRealtimeCamera(mode) {
       const isDoc = mode === "SURAT_DOKTER";
       const facing = isDoc ? "environment" : "user";
 
+      const isEarlyOut = mode === "PULANG" && !STATE.unit?.mode_simulasi && isBeforeScheduledCheckout();
+      const earlyBox = document.getElementById("camEarlyCheckoutBox");
+      const earlyInput = document.getElementById("camEarlyCheckoutReason");
+      if (earlyBox && earlyInput) {
+        earlyBox.classList.toggle("hidden", !isEarlyOut);
+        earlyInput.value = "";
+        const jamPulangSpan = document.getElementById("camJamPulangNormal");
+        if (jamPulangSpan) jamPulangSpan.textContent = STATE.unit?.jam_pulang || "17:00";
+      }
+
       document.getElementById("camModalTitle").textContent = isDoc
         ? "Foto Surat Keterangan Dokter"
-        : `Selfie Absen ${mode}`;
+        : (isEarlyOut ? "Selfie Izin Pulang Cepat" : `Selfie Absen ${mode}`);
       document.getElementById("camModalSubtitle").textContent = isDoc
         ? "Arahkan kamera ke surat dokter hingga tulisan terbaca jelas"
-        : "Posisikan wajah di tengah bingkai kamera";
+        : (isEarlyOut ? "Isi alasan pulang cepat di bawah lalu ambil selfie di area toko" : "Posisikan wajah di tengah bingkai kamera");
 
       const nowStr = `${formatDateYMD(getNowWIB())} ${formatTimeHMS(getNowWIB())} WIB`;
       document.getElementById("camPreviewName").textContent = STATE.karyawan.nama_karyawan.toUpperCase();
@@ -1797,6 +1836,17 @@ async function openRealtimeCamera(mode) {
         : `${STATE.unit.nama_unit.toUpperCase()} • ID: ${STATE.karyawan.id_karyawan}`;
       ctx.fillText(gpsLine, padX, botY);
 
+      const isEarlyOutCapture = STATE.cameraMode === "PULANG" && !STATE.unit?.mode_simulasi && isBeforeScheduledCheckout();
+      const alasanPulangCepat = isEarlyOutCapture
+        ? (document.getElementById("camEarlyCheckoutReason")?.value.trim() || "")
+        : "";
+
+      if (isEarlyOutCapture && !alasanPulangCepat) {
+        showToast("Isi alasan izin pulang cepat terlebih dahulu sebelum mengambil foto.", "error");
+        document.getElementById("camEarlyCheckoutReason")?.focus();
+        return;
+      }
+
       const base64Data = canvas.toDataURL("image/jpeg", 0.8);
       const modeCaptured = STATE.cameraMode;
       closeRealtimeCamera();
@@ -1822,6 +1872,7 @@ async function openRealtimeCamera(mode) {
           tipe: modeCaptured,
           lat: STATE.gps.lat,
           lon: STATE.gps.lon,
+          alasan_pulang_cepat: alasanPulangCepat,
           foto_base64: base64Data
         }, {
           loaderTitle: titleText,
@@ -1888,13 +1939,17 @@ async function openRealtimeCamera(mode) {
 
         if (l && l.jam_masuk) {
           cHadir++;
-          const isTelatOrAwal = l.status_masuk === "TELAT" || l.status_pulang === "PULANG AWAL";
+          const isPulangCepatApproved = l.status_pulang === "HADIR (PULANG CEPAT)";
+          const isTelatOrAwal = l.status_masuk === "TELAT" || l.status_pulang === "PULANG AWAL" || l.status_pulang === "PULANG CEPAT (PENDING)" || isPulangCepatApproved;
           if (isTelatOrAwal) cTelat++;
           if (!l.jam_pulang && dStr < today) {
             status = "BELUM_PULANG";
             bgClass = "bg-rose-500 text-white font-extrabold";
+          } else if (isPulangCepatApproved && l.status_masuk !== "TELAT") {
+            status = "HADIR (PULANG CEPAT DISETUJUI)";
+            bgClass = "bg-emerald-500 text-white font-extrabold";
           } else if (isTelatOrAwal) {
-            status = "TELAT / PULANG AWAL";
+            status = l.status_pulang === "PULANG CEPAT (PENDING)" ? "PULANG CEPAT (PENDING)" : "TELAT / PULANG AWAL";
             bgClass = "bg-amber-400 text-slate-950 font-extrabold";
           } else {
             status = "HADIR TEPAT WAKTU";
@@ -2133,9 +2188,9 @@ async function openRealtimeCamera(mode) {
           ? `<span class="line-through text-slate-400">${p.tanggal_mulai}</span> → <strong class="text-emerald-700">${p.tanggal_disetujui}</strong>`
           : (p.tanggal_mulai === p.tanggal_selesai ? p.tanggal_mulai : `${p.tanggal_mulai} s/d ${p.tanggal_selesai}`);
 
-        const jenisMap = { LIBUR: "LIBUR MINGGUAN", SAKIT: "SAKIT", KOREKSI_PULANG: "KOREKSI PULANG", BACKDATE: "ABSEN SUSULAN (BACKDATE)" };
+        const jenisMap = { LIBUR: "LIBUR MINGGUAN", SAKIT: "SAKIT", KOREKSI_PULANG: "KOREKSI PULANG", BACKDATE: "ABSEN SUSULAN (BACKDATE)", PULANG_CEPAT: "IZIN PULANG CEPAT" };
         const jenisLabel = jenisMap[p.jenis_pengajuan] || (p.jenis_pengajuan || "LIBUR MINGGUAN").replace(/_/g, " ");
-        const jamClean = ((p.jenis_pengajuan === "KOREKSI_PULANG" || p.jenis_pengajuan === "BACKDATE") && p.jam_koreksi) ? String(p.jam_koreksi).slice(0, 5) : "";
+        const jamClean = ((p.jenis_pengajuan === "KOREKSI_PULANG" || p.jenis_pengajuan === "BACKDATE" || p.jenis_pengajuan === "PULANG_CEPAT") && p.jam_koreksi) ? String(p.jam_koreksi).slice(0, 5) : "";
         const jamMasukClean = (p.jenis_pengajuan === "BACKDATE" && p.jam_masuk_koreksi) ? String(p.jam_masuk_koreksi).slice(0, 5) : "";
         const jamInfoHtml = p.jenis_pengajuan === "BACKDATE"
           ? (jamMasukClean || jamClean ? `• Jam: <strong>${jamMasukClean || "-"} s/d ${jamClean || "-"} WIB</strong>` : "")
@@ -2253,7 +2308,7 @@ async function openRealtimeCamera(mode) {
       let logs = [...(STATE.mgrData.period_logs || [])];
       if (filterEmp !== "ALL") logs = logs.filter((l) => l.id_karyawan === filterEmp);
       if (filterStatus === "TODAY") logs = logs.filter((l) => l.tanggal === STATE.serverToday);
-      if (filterStatus === "TELAT") logs = logs.filter((l) => l.status_masuk === "TELAT" || l.status_pulang === "PULANG AWAL");
+      if (filterStatus === "TELAT") logs = logs.filter((l) => l.status_masuk === "TELAT" || l.status_pulang === "PULANG AWAL" || l.status_pulang === "PULANG CEPAT (PENDING)" || l.status_pulang === "HADIR (PULANG CEPAT)");
 
       logs.sort((a, b) => (b.tanggal + b.jam_masuk).localeCompare(a.tanggal + a.jam_masuk));
 
@@ -2265,11 +2320,13 @@ async function openRealtimeCamera(mode) {
 
       tbody.innerHTML = logs.map((l) => {
         const emp = empMap[l.id_karyawan] || { nama_karyawan: l.id_karyawan, no_pegawai: "-" };
-        const isTelatOrAwal = l.status_masuk === "TELAT" || l.status_pulang === "PULANG AWAL";
+        const isTelatOrAwal = l.status_masuk === "TELAT" || l.status_pulang === "PULANG AWAL" || l.status_pulang === "PULANG CEPAT (PENDING)";
         const badge = isTelatOrAwal ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800";
         const parts = [];
         if (l.status_masuk === "TELAT") parts.push("TELAT");
         if (l.status_pulang === "PULANG AWAL") parts.push("PULANG AWAL");
+        if (l.status_pulang === "PULANG CEPAT (PENDING)") parts.push("PULANG CEPAT (PENDING)");
+        if (l.status_pulang === "HADIR (PULANG CEPAT)") parts.push("HADIR (PULANG CEPAT)");
         const statusLabel = parts.length > 0 ? parts.join(" • ") : "TEPAT WAKTU";
 
         return `
@@ -2332,9 +2389,9 @@ async function openRealtimeCamera(mode) {
         if (p.status_approval === "APPROVED") statusBadge = "bg-emerald-100 text-emerald-800";
         if (p.status_approval === "REJECTED") statusBadge = "bg-rose-100 text-rose-800";
 
-        const jenisMap = { LIBUR: "LIBUR MINGGUAN", SAKIT: "SAKIT", KOREKSI_PULANG: "KOREKSI PULANG", BACKDATE: "ABSEN SUSULAN (BACKDATE)" };
+        const jenisMap = { LIBUR: "LIBUR MINGGUAN", SAKIT: "SAKIT", KOREKSI_PULANG: "KOREKSI PULANG", BACKDATE: "ABSEN SUSULAN (BACKDATE)", PULANG_CEPAT: "IZIN PULANG CEPAT" };
         const jenisLabel = jenisMap[p.jenis_pengajuan] || (p.jenis_pengajuan || "LIBUR MINGGUAN").replace(/_/g, " ");
-        const jamClean = ((p.jenis_pengajuan === "KOREKSI_PULANG" || p.jenis_pengajuan === "BACKDATE") && p.jam_koreksi) ? String(p.jam_koreksi).slice(0, 5) : "";
+        const jamClean = ((p.jenis_pengajuan === "KOREKSI_PULANG" || p.jenis_pengajuan === "BACKDATE" || p.jenis_pengajuan === "PULANG_CEPAT") && p.jam_koreksi) ? String(p.jam_koreksi).slice(0, 5) : "";
         const jamMasukClean = (p.jenis_pengajuan === "BACKDATE" && p.jam_masuk_koreksi) ? String(p.jam_masuk_koreksi).slice(0, 5) : "";
         const ajuanJamHtml = p.jenis_pengajuan === "BACKDATE"
           ? ` • Ajuan Jam: <strong>${jamMasukClean || "-"} s/d ${jamClean || "-"} WIB</strong>`
@@ -2356,7 +2413,7 @@ async function openRealtimeCamera(mode) {
               ${ajuanJamHtml}
             </p>
             ${p.alasan && p.alasan !== "-" ? `<p class="text-slate-600 italic">"${p.alasan}"</p>` : ""}
-            ${p.lampiran_url ? `<a href="${p.lampiran_url}" target="_blank" class="inline-flex items-center gap-1 text-brand-600 font-bold underline"><i data-lucide="file-image" class="w-3.5 h-3.5"></i> Lihat Foto Surat Dokter</a>` : ""}
+            ${p.lampiran_url ? `<a href="${p.lampiran_url}" target="_blank" class="inline-flex items-center gap-1 text-brand-600 font-bold underline"><i data-lucide="file-image" class="w-3.5 h-3.5"></i> ${p.jenis_pengajuan === "PULANG_CEPAT" ? "Lihat Selfie Pulang Cepat" : "Lihat Foto Surat Dokter"}</a>` : ""}
 
             ${isPending ? `
               <div class="pt-2 border-t border-slate-200 space-y-2">
@@ -2429,12 +2486,21 @@ async function openRealtimeCamera(mode) {
       const list = STATE.mgrData.rekap_prorate || [];
       const tbody = document.getElementById("mgrProrateTableBody");
       if (list.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-slate-400">Belum ada karyawan aktif.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-400">Belum ada karyawan aktif.</td></tr>`;
         return;
       }
 
-      tbody.innerHTML = list.map((r) => `
-        <tr class="hover:bg-slate-50">
+      tbody.innerHTML = list.map((r) => {
+        const notes = Array.isArray(r.catatan_pulang_cepat) ? r.catatan_pulang_cepat : [];
+        const noteHtml = notes.length > 0
+          ? `<div class="space-y-0.5 text-[10px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
+              <p class="font-bold">Pulang lebih awal (${notes.length}x):</p>
+              ${notes.map((n) => `<p class="font-mono">• ${n}</p>`).join("")}
+            </div>`
+          : `<span class="text-[10px] text-slate-400">Normal / Tidak ada catatan</span>`;
+
+        return `
+        <tr class="hover:bg-slate-50 align-top">
           <td class="py-3 px-3">
             <p class="font-extrabold text-slate-900">${r.nama_karyawan}</p>
             <p class="text-[10px] font-mono text-slate-500">NIP: ${r.no_pegawai || "-"} • BPJS: ${r.no_bpjs || "-"}</p>
@@ -2449,8 +2515,10 @@ async function openRealtimeCamera(mode) {
           </td>
           <td class="py-3 px-3 text-center font-extrabold text-slate-900">${r.hari_diakui} / ${r.basis_prorate} hr</td>
           <td class="py-3 px-3 text-right font-mono font-extrabold text-emerald-700">${r.rasio_prorate}%</td>
+          <td class="py-3 px-3">${noteHtml}</td>
         </tr>
-      `).join("");
+      `;
+      }).join("");
     }
 
     function renderManagerKaryawanCards() {
@@ -2817,7 +2885,7 @@ async function openRealtimeCamera(mode) {
         logsToPrint.forEach((l) => {
           if (l.jam_masuk) totalHadir++;
           if (l.status_masuk === "TELAT") totalTelat++;
-          if (l.status_pulang === "PULANG AWAL") totalPulangAwal++;
+          if (l.status_pulang === "PULANG AWAL" || l.status_pulang === "HADIR (PULANG CEPAT)" || l.status_pulang === "PULANG CEPAT (PENDING)") totalPulangAwal++;
         });
 
         const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
