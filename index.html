@@ -395,6 +395,7 @@
               <option value="LIBUR">Libur Mingguan (1 Hari / Pekan)</option>
               <option value="SAKIT">Sakit (Sertakan Surat Dokter jika &gt; 2 Hari)</option>
               <option value="KOREKSI_PULANG">Koreksi Lupa Absen Pulang (Maks. 23:59 WIB)</option>
+              <option value="BACKDATE">Absen Susulan / Backdate (Lupa Absen Masuk &amp; Pulang)</option>
             </select>
           </div>
 
@@ -408,6 +409,11 @@
             <p>Hanya berlaku untuk hari di mana Anda sudah melakukan <strong>Absen Masuk</strong>, dengan batas jam pulang maksimal pukul <strong>23:59 WIB</strong> pada tanggal tersebut.</p>
           </div>
 
+          <div id="infoBackdateBox" class="hidden p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-950 space-y-1">
+            <p class="font-bold">Ketentuan Absen Susulan / Backdate:</p>
+            <p>Gunakan fitur ini jika Anda hadir bekerja pada tanggal sebelumnya namun terkendala jaringan/HP sehingga tidak sempat absen masuk maupun pulang. Wajib disetujui Manager.</p>
+          </div>
+
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label id="lblTglMulai" class="block text-xs font-bold text-slate-700 mb-1">Tanggal Libur</label>
@@ -416,6 +422,10 @@
             <div id="wrapTglSelesai" class="hidden">
               <label class="block text-xs font-bold text-slate-700 mb-1">Sampai Tanggal</label>
               <input type="date" id="reqTglSelesai" onchange="validatePengajuanFormUI()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold" />
+            </div>
+            <div id="wrapJamMasukBackdate" class="hidden">
+              <label class="block text-xs font-bold text-slate-700 mb-1">Jam Masuk Aktual (WIB)</label>
+              <input type="time" id="reqJamMasukBackdate" value="08:00" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold" />
             </div>
             <div id="wrapJamKoreksi" class="hidden">
               <label class="block text-xs font-bold text-slate-700 mb-1">Jam Pulang Aktual (Maks 23:59)</label>
@@ -1933,13 +1943,23 @@ async function openRealtimeCamera(mode) {
               <p class="text-[10px] font-bold text-slate-400 uppercase">Masuk</p>
               <p class="text-sm font-extrabold text-slate-900 mt-0.5">${l.jam_masuk || "-"}</p>
               <p class="text-[10px] text-slate-500">Jarak: ${l.jarak_masuk || 0}m</p>
-              ${l.foto_masuk_url ? `<img src="${l.foto_masuk_url}" class="mt-2 w-full rounded-lg border border-slate-200" alt="Selfie Masuk" />` : ""}
+              ${l.foto_masuk_url ? `
+                <img src="${l.foto_masuk_url}" class="mt-2 w-full rounded-lg border border-slate-200" alt="Selfie Masuk" />
+                <button type="button" onclick="downloadPhotoFile('${l.foto_masuk_url}', 'Absen_Masuk_${STATE.karyawan.nama_karyawan.replace(/\s+/g, "_")}_${item.tanggal}.jpg')" class="mt-2 w-full py-1.5 px-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-[10px] font-bold flex items-center justify-center gap-1">
+                  <i data-lucide="download" class="w-3 h-3"></i> Download Foto
+                </button>
+              ` : (l.keterangan_sistem ? `<div class="mt-2 p-2 rounded-lg bg-indigo-50 border border-indigo-200 text-[10px] font-bold text-indigo-800">ABSEN MANUAL / BACKDATE</div>` : "")}
             </div>
             <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
               <p class="text-[10px] font-bold text-slate-400 uppercase">Pulang</p>
               <p class="text-sm font-extrabold text-slate-900 mt-0.5">${l.jam_pulang || "-"}</p>
               <p class="text-[10px] text-slate-500">Jarak: ${l.jarak_pulang || 0}m</p>
-              ${l.foto_pulang_url ? `<img src="${l.foto_pulang_url}" class="mt-2 w-full rounded-lg border border-slate-200" alt="Selfie Pulang" />` : ""}
+              ${l.foto_pulang_url ? `
+                <img src="${l.foto_pulang_url}" class="mt-2 w-full rounded-lg border border-slate-200" alt="Selfie Pulang" />
+                <button type="button" onclick="downloadPhotoFile('${l.foto_pulang_url}', 'Absen_Pulang_${STATE.karyawan.nama_karyawan.replace(/\s+/g, "_")}_${item.tanggal}.jpg')" class="mt-2 w-full py-1.5 px-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-[10px] font-bold flex items-center justify-center gap-1">
+                  <i data-lucide="download" class="w-3 h-3"></i> Download Foto
+                </button>
+              ` : (l.jam_pulang && l.keterangan_sistem ? `<div class="mt-2 p-2 rounded-lg bg-indigo-50 border border-indigo-200 text-[10px] font-bold text-indigo-800">ABSEN MANUAL / BACKDATE</div>` : "")}
             </div>
           </div>
           ${l.keterangan_sistem ? `<div class="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-[11px] font-semibold text-indigo-900">Catatan Sistem: ${l.keterangan_sistem}</div>` : ""}
@@ -1948,6 +1968,7 @@ async function openRealtimeCamera(mode) {
 
       document.getElementById("dayDetailModal").classList.remove("hidden");
       document.getElementById("dayDetailModal").classList.add("flex");
+      lucide.createIcons();
     }
 
     function closeDayDetailModal() {
@@ -1957,14 +1978,26 @@ async function openRealtimeCamera(mode) {
 
     function togglePengajuanFields() {
       const jenis = document.getElementById("reqJenisSelect").value;
+      const startInput = document.getElementById("reqTglMulai");
+      const today = STATE.serverToday || formatDateYMD(getNowWIB());
+
       document.getElementById("infoLiburMingguanBox").classList.toggle("hidden", jenis !== "LIBUR");
       document.getElementById("infoKoreksiPulangBox").classList.toggle("hidden", jenis !== "KOREKSI_PULANG");
+      document.getElementById("infoBackdateBox").classList.toggle("hidden", jenis !== "BACKDATE");
       document.getElementById("wrapTglSelesai").classList.toggle("hidden", jenis !== "SAKIT");
-      document.getElementById("wrapJamKoreksi").classList.toggle("hidden", jenis !== "KOREKSI_PULANG");
+      document.getElementById("wrapJamMasukBackdate").classList.toggle("hidden", jenis !== "BACKDATE");
+      document.getElementById("wrapJamKoreksi").classList.toggle("hidden", jenis !== "KOREKSI_PULANG" && jenis !== "BACKDATE");
+
+      if (jenis === "BACKDATE" || jenis === "KOREKSI_PULANG") {
+        startInput.max = today;
+      } else {
+        startInput.removeAttribute("max");
+      }
 
       const lbl = document.getElementById("lblTglMulai");
       if (jenis === "LIBUR") lbl.textContent = "Tanggal Libur";
       else if (jenis === "KOREKSI_PULANG") lbl.textContent = "Tanggal Lupa Absen Pulang";
+      else if (jenis === "BACKDATE") lbl.textContent = "Tanggal Absen Susulan";
       else lbl.textContent = "Dari Tanggal";
 
       validatePengajuanFormUI();
@@ -2008,7 +2041,8 @@ async function openRealtimeCamera(mode) {
       const tglSelesai = jenis === "SAKIT"
         ? (document.getElementById("reqTglSelesai").value || tglMulai)
         : tglMulai;
-      const jamKoreksi = jenis === "KOREKSI_PULANG" ? document.getElementById("reqJamKoreksi").value : "";
+      const jamMasukBd = jenis === "BACKDATE" ? document.getElementById("reqJamMasukBackdate").value : "";
+      const jamKoreksi = (jenis === "KOREKSI_PULANG" || jenis === "BACKDATE") ? document.getElementById("reqJamKoreksi").value : "";
       const alasan = document.getElementById("reqAlasan").value.trim();
 
       if (!tglMulai) return showToast("Pilih tanggal terlebih dahulu.", "error");
@@ -2022,6 +2056,22 @@ async function openRealtimeCamera(mode) {
         }
         if (jamKoreksi > "23:59") {
           return showToast("Jam koreksi pulang maksimal pukul 23:59 WIB.", "error");
+        }
+      }
+
+      if (jenis === "BACKDATE") {
+        const today = STATE.serverToday || formatDateYMD(getNowWIB());
+        if (tglMulai > today) {
+          return showToast("Tanggal absen susulan / backdate tidak boleh melebihi hari ini.", "error");
+        }
+        if (!jamMasukBd || !jamKoreksi) {
+          return showToast("Isi jam masuk dan jam pulang aktual untuk absen susulan.", "error");
+        }
+        if (jamKoreksi <= jamMasukBd) {
+          return showToast("Jam pulang harus lebih akhir dari jam masuk.", "error");
+        }
+        if (!alasan) {
+          return showToast("Tuliskan alasan pengajuan absen susulan / backdate.", "error");
         }
       }
 
@@ -2040,6 +2090,7 @@ async function openRealtimeCamera(mode) {
           jenis_pengajuan: jenis,
           tanggal_mulai: tglMulai,
           tanggal_selesai: tglSelesai,
+          jam_masuk_koreksi: jamMasukBd,
           jam_koreksi: jamKoreksi,
           alasan: alasan,
           lampiran_base64: jenis === "SAKIT" ? STATE.suratDokterBase64 : ""
@@ -2082,16 +2133,20 @@ async function openRealtimeCamera(mode) {
           ? `<span class="line-through text-slate-400">${p.tanggal_mulai}</span> → <strong class="text-emerald-700">${p.tanggal_disetujui}</strong>`
           : (p.tanggal_mulai === p.tanggal_selesai ? p.tanggal_mulai : `${p.tanggal_mulai} s/d ${p.tanggal_selesai}`);
 
-        const jenisMap = { LIBUR: "LIBUR MINGGUAN", SAKIT: "SAKIT", KOREKSI_PULANG: "KOREKSI PULANG" };
+        const jenisMap = { LIBUR: "LIBUR MINGGUAN", SAKIT: "SAKIT", KOREKSI_PULANG: "KOREKSI PULANG", BACKDATE: "ABSEN SUSULAN (BACKDATE)" };
         const jenisLabel = jenisMap[p.jenis_pengajuan] || (p.jenis_pengajuan || "LIBUR MINGGUAN").replace(/_/g, " ");
-        const jamClean = (p.jenis_pengajuan === "KOREKSI_PULANG" && p.jam_koreksi) ? String(p.jam_koreksi).slice(0, 5) : "";
+        const jamClean = ((p.jenis_pengajuan === "KOREKSI_PULANG" || p.jenis_pengajuan === "BACKDATE") && p.jam_koreksi) ? String(p.jam_koreksi).slice(0, 5) : "";
+        const jamMasukClean = (p.jenis_pengajuan === "BACKDATE" && p.jam_masuk_koreksi) ? String(p.jam_masuk_koreksi).slice(0, 5) : "";
+        const jamInfoHtml = p.jenis_pengajuan === "BACKDATE"
+          ? (jamMasukClean || jamClean ? `• Jam: <strong>${jamMasukClean || "-"} s/d ${jamClean || "-"} WIB</strong>` : "")
+          : (jamClean ? `• Jam Pulang: <strong>${jamClean} WIB</strong>` : "");
         return `
           <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
             <div class="flex items-center justify-between">
               <span class="font-extrabold text-slate-800">${jenisLabel}</span>
               <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${badge}">${p.status_approval}</span>
             </div>
-            <p class="text-slate-600">Tanggal: ${tglText} ${jamClean ? `• Jam Pulang: <strong>${jamClean} WIB</strong>` : ""}</p>
+            <p class="text-slate-600">Tanggal: ${tglText} ${jamInfoHtml}</p>
             ${p.alasan && p.alasan !== "-" ? `<p class="text-slate-500 italic">"${p.alasan}"</p>` : ""}
             ${p.catatan_manager ? `<p class="text-brand-700 font-semibold">Catatan Manager: ${p.catatan_manager}</p>` : ""}
           </div>
@@ -2237,14 +2292,30 @@ async function openRealtimeCamera(mode) {
               ${l.keterangan_sistem ? `<span class="block text-[9px] font-semibold text-indigo-700 mt-1">${l.keterangan_sistem}</span>` : ""}
             </td>
             <td class="py-3 px-3.5 text-center">
-              <div class="inline-flex items-center gap-1.5">
-                ${l.foto_masuk_url ? `<a href="${l.foto_masuk_url}" target="_blank" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[10px] font-bold text-slate-700">Foto Masuk</a>` : ""}
-                ${l.foto_pulang_url ? `<a href="${l.foto_pulang_url}" target="_blank" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[10px] font-bold text-slate-700">Foto Pulang</a>` : ""}
+              <div class="inline-flex flex-wrap items-center justify-center gap-1.5">
+                ${l.foto_masuk_url ? `
+                  <div class="inline-flex items-center rounded-lg overflow-hidden border border-slate-200">
+                    <a href="${l.foto_masuk_url}" target="_blank" class="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-[10px] font-bold text-slate-700">Masuk</a>
+                    <button type="button" onclick="downloadPhotoFile('${l.foto_masuk_url}', 'Masuk_${emp.nama_karyawan.replace(/\s+/g, "_")}_${l.tanggal}.jpg')" title="Download Foto Masuk" class="px-1.5 py-1 bg-brand-600 hover:bg-brand-700 text-white text-[10px] font-bold">
+                      <i data-lucide="download" class="w-3 h-3"></i>
+                    </button>
+                  </div>
+                ` : ""}
+                ${l.foto_pulang_url ? `
+                  <div class="inline-flex items-center rounded-lg overflow-hidden border border-slate-200">
+                    <a href="${l.foto_pulang_url}" target="_blank" class="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-[10px] font-bold text-slate-700">Pulang</a>
+                    <button type="button" onclick="downloadPhotoFile('${l.foto_pulang_url}', 'Pulang_${emp.nama_karyawan.replace(/\s+/g, "_")}_${l.tanggal}.jpg')" title="Download Foto Pulang" class="px-1.5 py-1 bg-brand-600 hover:bg-brand-700 text-white text-[10px] font-bold">
+                      <i data-lucide="download" class="w-3 h-3"></i>
+                    </button>
+                  </div>
+                ` : ""}
+                ${!l.foto_masuk_url && !l.foto_pulang_url && l.keterangan_sistem ? `<span class="px-2 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-[10px] font-bold text-indigo-800">Backdate / Manual</span>` : ""}
               </div>
             </td>
           </tr>
         `;
       }).join("");
+      lucide.createIcons();
     }
 
     function renderManagerApprovals() {
@@ -2261,9 +2332,13 @@ async function openRealtimeCamera(mode) {
         if (p.status_approval === "APPROVED") statusBadge = "bg-emerald-100 text-emerald-800";
         if (p.status_approval === "REJECTED") statusBadge = "bg-rose-100 text-rose-800";
 
-        const jenisMap = { LIBUR: "LIBUR MINGGUAN", SAKIT: "SAKIT", KOREKSI_PULANG: "KOREKSI PULANG" };
+        const jenisMap = { LIBUR: "LIBUR MINGGUAN", SAKIT: "SAKIT", KOREKSI_PULANG: "KOREKSI PULANG", BACKDATE: "ABSEN SUSULAN (BACKDATE)" };
         const jenisLabel = jenisMap[p.jenis_pengajuan] || (p.jenis_pengajuan || "LIBUR MINGGUAN").replace(/_/g, " ");
-        const jamClean = (p.jenis_pengajuan === "KOREKSI_PULANG" && p.jam_koreksi) ? String(p.jam_koreksi).slice(0, 5) : "";
+        const jamClean = ((p.jenis_pengajuan === "KOREKSI_PULANG" || p.jenis_pengajuan === "BACKDATE") && p.jam_koreksi) ? String(p.jam_koreksi).slice(0, 5) : "";
+        const jamMasukClean = (p.jenis_pengajuan === "BACKDATE" && p.jam_masuk_koreksi) ? String(p.jam_masuk_koreksi).slice(0, 5) : "";
+        const ajuanJamHtml = p.jenis_pengajuan === "BACKDATE"
+          ? ` • Ajuan Jam: <strong>${jamMasukClean || "-"} s/d ${jamClean || "-"} WIB</strong>`
+          : (jamClean ? ` • Ajuan Jam Pulang: <strong>${jamClean} WIB</strong>` : "");
         return `
           <div class="p-4 rounded-2xl border ${isPending ? "border-brand-200 bg-brand-50/30" : "border-slate-200 bg-white"} space-y-2.5 text-xs">
             <div class="flex items-start justify-between gap-2">
@@ -2278,7 +2353,7 @@ async function openRealtimeCamera(mode) {
 
             <p class="text-slate-700">
               Tanggal: <strong>${p.tanggal_mulai === p.tanggal_selesai ? p.tanggal_mulai : `${p.tanggal_mulai} s/d ${p.tanggal_selesai}`}</strong>
-              ${jamClean ? ` • Ajuan Jam Pulang: <strong>${jamClean} WIB</strong>` : ""}
+              ${ajuanJamHtml}
             </p>
             ${p.alasan && p.alasan !== "-" ? `<p class="text-slate-600 italic">"${p.alasan}"</p>` : ""}
             ${p.lampiran_url ? `<a href="${p.lampiran_url}" target="_blank" class="inline-flex items-center gap-1 text-brand-600 font-bold underline"><i data-lucide="file-image" class="w-3.5 h-3.5"></i> Lihat Foto Surat Dokter</a>` : ""}
@@ -2641,6 +2716,28 @@ async function openRealtimeCamera(mode) {
       });
     }
 
+    async function downloadPhotoFile(url, fileName) {
+      if (!url) return;
+      showToast("Mengunduh foto bukti absensi...", "info");
+      try {
+        const res = await fetch(url);
+        const blob = await res.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = blobUrl;
+        a.download = fileName || "Foto_Absensi_KDKMP.jpg";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 3000);
+        showToast("Foto berhasil diunduh!", "success");
+      } catch (e) {
+        const matchId = url.match(/\/d\/([a-zA-Z0-9_-]{15,})/);
+        const fallbackUrl = matchId ? `https://drive.google.com/uc?export=download&id=${matchId[1]}` : url;
+        window.open(fallbackUrl, "_blank", "noopener");
+      }
+    }
+
     async function urlToDataUrlSafe(url) {
       if (!url) return null;
       try {
@@ -2750,23 +2847,31 @@ async function openRealtimeCamera(mode) {
 
         const tableRows = logsToPrint.map((l) => {
           const emp = empMap[l.id_karyawan] || { nama_karyawan: l.id_karyawan, no_pegawai: "-", no_bpjs: "-" };
+          const statusText = `${l.status_masuk || "-"}\n${l.status_pulang || ""}${l.keterangan_sistem ? `\n[${l.keterangan_sistem}]` : ""}`;
+          const stampMasuk = (!l.foto_masuk_url && l.jam_masuk && l.keterangan_sistem)
+            ? `ABSEN MANUAL / BACKDATE\nDisetujui Manager\n(${l.keterangan_sistem})`
+            : "";
+          const stampPulang = (!l.foto_pulang_url && l.jam_pulang && l.keterangan_sistem)
+            ? `ABSEN MANUAL / BACKDATE\nDisetujui Manager\n(${l.keterangan_sistem})`
+            : "";
+
           return [
             l.tanggal,
             `${emp.nama_karyawan}\nNIP: ${emp.no_pegawai || "-"}\nBPJS: ${emp.no_bpjs || "-"}`,
             l.jam_masuk ? `${l.jam_masuk}\n(${l.jarak_masuk}m)` : "-",
             l.jam_pulang ? `${l.jam_pulang}\n(${l.jarak_pulang}m)` : "-",
-            `${l.status_masuk || "-"}\n${l.status_pulang || ""}`,
-            "",
-            ""
+            statusText.trim(),
+            stampMasuk,
+            stampPulang
           ];
         });
 
         doc.autoTable({
           startY: 54,
-          head: [["Tanggal", "Pegawai & Identitas", "Masuk", "Pulang", "Status", "Foto Masuk", "Foto Pulang"]],
+          head: [["Tanggal", "Pegawai & Identitas", "Masuk", "Pulang", "Status & Keterangan", "Foto Masuk", "Foto Pulang"]],
           body: tableRows,
           theme: "grid",
-          styles: { fontSize: 7.2, cellPadding: 2, valign: "middle", minCellHeight: 22 },
+          styles: { fontSize: 7.0, cellPadding: 2, valign: "middle", minCellHeight: 22 },
           headStyles: { fillColor: [30, 41, 59], textColor: 255, fontStyle: "bold", minCellHeight: 8 },
           columnStyles: {
             0: { cellWidth: 20 },
@@ -2774,8 +2879,8 @@ async function openRealtimeCamera(mode) {
             2: { cellWidth: 18, halign: "center" },
             3: { cellWidth: 18, halign: "center" },
             4: { cellWidth: 28 },
-            5: { cellWidth: 28, halign: "center" },
-            6: { cellWidth: 28, halign: "center" }
+            5: { cellWidth: 28, halign: "center", fontSize: 6.2, textColor: [30, 27, 75] },
+            6: { cellWidth: 28, halign: "center", fontSize: 6.2, textColor: [30, 27, 75] }
           },
           didDrawCell: (data) => {
             if (data.section === "body" && (data.column.index === 5 || data.column.index === 6)) {
