@@ -814,7 +814,7 @@
         <video id="cameraVideo" autoplay playsinline muted disablePictureInPicture controlsList="nodownload nofullscreen noremoteplayback" class="w-full h-full object-cover"></video>
         <canvas id="cameraCanvas" class="hidden"></canvas>
 
-<!-- Overlay Watermark Gaya Timemark (Clock In Badge) -->
+        <!-- Overlay Watermark Gaya Timemark (Clock In Badge) -->
         <div id="camWatermarkPreview" class="absolute bottom-0 left-0 right-0 pt-10 pb-2.5 px-3 bg-gradient-to-t from-black/75 via-black/40 to-transparent pointer-events-none">
           <!-- Badge Status + Jam -->
           <div class="inline-flex items-stretch rounded-md overflow-hidden shadow-md mb-1.5">
@@ -826,7 +826,7 @@
             </span>
           </div>
 
-          <!-- Detail dengan Garis Vertikal Kuning -->
+          <!-- Detail dengan Garis Vertikal -->
           <div id="camPreviewAccentBar" class="border-l-[3px] border-amber-500 pl-2 space-y-0.5">
             <p id="camPreviewName" class="text-xs font-extrabold text-white uppercase leading-tight drop-shadow">NAMA KARYAWAN</p>
             <p id="camPreviewUnitTime" class="text-[10px] font-semibold text-slate-100 leading-tight">Tanggal WIB</p>
@@ -834,6 +834,7 @@
             <p id="camPreviewCoords" class="text-[9px] font-mono text-slate-200 leading-tight truncate">GPS: -, - (±-m)</p>
           </div>
         </div>
+      </div>
 
       <div id="camEarlyCheckoutBox" class="hidden px-3 pt-2.5 pb-1 bg-slate-900 border-t border-amber-500/40 shrink-0 space-y-1.5">
         <div class="flex items-center justify-between text-[11px]">
@@ -1835,7 +1836,7 @@ async function openRealtimeCamera(mode) {
       ctx.drawImage(video, 0, 0, outW, outH);
       ctx.restore();
 
-// Watermark Gaya Timemark (Clock In Badge + Gradien Halus)
+      // Watermark Gaya Timemark (Clock In Badge + Gradien Halus)
       const nowD = getNowWIB();
       const jamStr = formatTimeHMS(nowD);
       const tglStr = nowD.toLocaleDateString("id-ID", {
@@ -1918,17 +1919,6 @@ async function openRealtimeCamera(mode) {
       ctx.font = `500 ${Math.round(14 * wmScale)}px monospace`;
       ctx.fillStyle = "#CBD5E1";
       ctx.fillText(gpsText, textX, yGps);
-        `${STATE.karyawan.nama_karyawan.toUpperCase()} • ${isDoc ? "SURAT DOKTER" : "ABSEN " + STATE.cameraMode} • ${nowStr}`,
-        padX,
-        topY
-      );
-
-      ctx.fillStyle = "#bae6fd";
-      ctx.font = `${fontSub}px monospace`;
-      const gpsLine = STATE.gps.lat
-        ? `${STATE.unit.nama_unit.toUpperCase()} • GPS: ${STATE.gps.lat.toFixed(5)}, ${STATE.gps.lon.toFixed(5)} (${STATE.gps.distance}m)`
-        : `${STATE.unit.nama_unit.toUpperCase()} • ID: ${STATE.karyawan.id_karyawan}`;
-      ctx.fillText(gpsLine, padX, botY);
 
       const isEarlyOutCapture = STATE.cameraMode === "PULANG" && !STATE.unit?.mode_simulasi && isBeforeScheduledCheckout();
       const alasanPulangCepat = isEarlyOutCapture
