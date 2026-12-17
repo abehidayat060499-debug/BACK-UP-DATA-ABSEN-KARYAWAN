@@ -1817,24 +1817,44 @@ async function openRealtimeCamera(mode) {
       const ctx = canvas.getContext("2d");
       const isDoc = STATE.cameraMode === "SURAT_DOKTER";
 
-      // Pertahankan aspek rasio asli sensor kamera agar foto tidak gepeng/ter-resize paksa
       const srcW = video.videoWidth || 720;
       const srcH = video.videoHeight || 960;
-      const maxDim = isDoc ? 1280 : 960;
-      const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
-      const outW = Math.round(srcW * scale);
-      const outH = Math.round(srcH * scale);
+      let outW, outH;
 
-      canvas.width = outW;
-      canvas.height = outH;
+      if (isDoc) {
+        // Dokumen surat dokter tetap pertahankan rasio asli agar tidak terpotong
+        const scale = Math.min(1, 1280 / Math.max(srcW, srcH));
+        outW = Math.round(srcW * scale);
+        outH = Math.round(srcH * scale);
+        canvas.width = outW;
+        canvas.height = outH;
+        ctx.drawImage(video, 0, 0, outW, outH);
+      } else {
+        // Paksa rasio potret 3:4 (720x960) center-crop ala object-cover
+        // agar hasil di HP dan laptop sama-sama kotak panjang 3:4
+        outW = 720;
+        outH = 960;
+        canvas.width = outW;
+        canvas.height = outH;
 
-      ctx.save();
-      if (!isDoc) {
+        const targetRatio = outW / outH;
+        const srcRatio = srcW / srcH;
+        let sx = 0, sy = 0, sWidth = srcW, sHeight = srcH;
+
+        if (srcRatio > targetRatio) {
+          sWidth = srcH * targetRatio;
+          sx = (srcW - sWidth) / 2;
+        } else {
+          sHeight = srcW / targetRatio;
+          sy = (srcH - sHeight) / 2;
+        }
+
+        ctx.save();
         ctx.translate(outW, 0);
         ctx.scale(-1, 1);
+        ctx.drawImage(video, sx, sy, sWidth, sHeight, 0, 0, outW, outH);
+        ctx.restore();
       }
-      ctx.drawImage(video, 0, 0, outW, outH);
-      ctx.restore();
 
       // Watermark Gaya Timemark (Clock In Badge + Gradien Halus)
       const nowD = getNowWIB();
@@ -1851,7 +1871,7 @@ async function openRealtimeCamera(mode) {
       const padBottom = 26 * wmScale;
 
       // Gradien bayangan halus di bawah agar teks tetap kontras & wajah tidak tertutup
-      const gradH = 225 * wmScale;
+      const gradH = 250 * wmScale;
       const grad = ctx.createLinearGradient(0, outH - gradH, 0, outH);
       grad.addColorStop(0, "rgba(0, 0, 0, 0)");
       grad.addColorStop(1, "rgba(0, 0, 0, 0.72)");
@@ -1863,7 +1883,7 @@ async function openRealtimeCamera(mode) {
       const yUnit = yGps - lineGap;
       const yDate = yUnit - lineGap;
       const yName = yDate - (26 * wmScale);
-      const yBadge = yName - (52 * wmScale);
+      const yBadge = yName - (74 * wmScale);
 
       // Badge Status (Kiri) + Jam (Kanan)
       const badgeFontSize = Math.round(19 * wmScale);
