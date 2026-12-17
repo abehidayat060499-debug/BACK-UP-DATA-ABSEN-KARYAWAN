@@ -814,15 +814,26 @@
         <video id="cameraVideo" autoplay playsinline muted disablePictureInPicture controlsList="nodownload nofullscreen noremoteplayback" class="w-full h-full object-cover"></video>
         <canvas id="cameraCanvas" class="hidden"></canvas>
 
-        <!-- Overlay Watermark Minimalis & Tipis di Bawah -->
-        <div id="camWatermarkPreview" class="absolute bottom-1.5 left-1.5 right-1.5 bg-slate-950/55 backdrop-blur-[2px] px-2.5 py-1 rounded-lg border border-white/10 flex flex-col gap-0.5 pointer-events-none">
-          <div class="flex items-center justify-between gap-2">
-            <span id="camPreviewName" class="text-[11px] font-extrabold text-amber-300 uppercase truncate">NAMA KARYAWAN</span>
-            <span id="camPreviewUnitTime" class="text-[9px] font-semibold text-emerald-300 shrink-0">ABSEN • WIB</span>
+<!-- Overlay Watermark Gaya Timemark (Clock In Badge) -->
+        <div id="camWatermarkPreview" class="absolute bottom-0 left-0 right-0 pt-10 pb-2.5 px-3 bg-gradient-to-t from-black/75 via-black/40 to-transparent pointer-events-none">
+          <!-- Badge Status + Jam -->
+          <div class="inline-flex items-stretch rounded-md overflow-hidden shadow-md mb-1.5">
+            <span id="camPreviewBadgeStatus" class="px-2 py-0.5 text-[10px] font-extrabold bg-amber-500 text-white tracking-wide flex items-center">
+              ABSEN MASUK
+            </span>
+            <span id="camPreviewBadgeTime" class="px-2 py-0.5 text-[11px] font-extrabold bg-white text-slate-900 font-mono flex items-center">
+              08:00:00
+            </span>
           </div>
-          <p id="camPreviewCoords" class="text-[9px] font-mono text-sky-200 truncate">GPS: -, - • Jarak: -m</p>
+
+          <!-- Detail dengan Garis Vertikal Kuning -->
+          <div id="camPreviewAccentBar" class="border-l-[3px] border-amber-500 pl-2 space-y-0.5">
+            <p id="camPreviewName" class="text-xs font-extrabold text-white uppercase leading-tight drop-shadow">NAMA KARYAWAN</p>
+            <p id="camPreviewUnitTime" class="text-[10px] font-semibold text-slate-100 leading-tight">Tanggal WIB</p>
+            <p id="camPreviewUnit" class="text-[10px] font-bold text-amber-200 leading-tight">KDKMP UNIT</p>
+            <p id="camPreviewCoords" class="text-[9px] font-mono text-slate-200 leading-tight truncate">GPS: -, - (±-m)</p>
+          </div>
         </div>
-      </div>
 
       <div id="camEarlyCheckoutBox" class="hidden px-3 pt-2.5 pb-1 bg-slate-900 border-t border-amber-500/40 shrink-0 space-y-1.5">
         <div class="flex items-center justify-between text-[11px]">
@@ -1747,12 +1758,28 @@ async function openRealtimeCamera(mode) {
         ? "Arahkan kamera ke surat dokter hingga tulisan terbaca jelas"
         : (isEarlyOut ? "Isi alasan pulang cepat di bawah lalu ambil selfie di area toko" : "Posisikan wajah di tengah bingkai kamera");
 
-      const nowStr = `${formatDateYMD(getNowWIB())} ${formatTimeHMS(getNowWIB())} WIB`;
+      const nowD = getNowWIB();
+      const jamStr = formatTimeHMS(nowD);
+      const tglStr = nowD.toLocaleDateString("id-ID", {
+        weekday: "long", day: "2-digit", month: "short", year: "numeric"
+      });
+      const isMasuk = mode === "MASUK";
+      const badgeColorClass = isDoc ? "bg-rose-600" : (isMasuk ? "bg-amber-500" : "bg-blue-600");
+      const borderColorClass = isDoc ? "border-rose-600" : (isMasuk ? "border-amber-500" : "border-blue-600");
+      const badgeLabel = isDoc ? "SURAT DOKTER" : (isMasuk ? "ABSEN MASUK" : "ABSEN PULANG");
+
+      const badgeStatusEl = document.getElementById("camPreviewBadgeStatus");
+      badgeStatusEl.textContent = badgeLabel;
+      badgeStatusEl.className = `px-2 py-0.5 text-[10px] font-extrabold text-white tracking-wide flex items-center ${badgeColorClass}`;
+
+      document.getElementById("camPreviewBadgeTime").textContent = jamStr;
+      document.getElementById("camPreviewAccentBar").className = `border-l-[3px] pl-2 space-y-0.5 ${borderColorClass}`;
       document.getElementById("camPreviewName").textContent = STATE.karyawan.nama_karyawan.toUpperCase();
-      document.getElementById("camPreviewUnitTime").textContent = `${isDoc ? "SURAT DOKTER" : mode} • ${nowStr}`;
+      document.getElementById("camPreviewUnitTime").textContent = `${tglStr} WIB`;
+      document.getElementById("camPreviewUnit").textContent = (STATE.unit.nama_unit || "KDKMP").toUpperCase();
       document.getElementById("camPreviewCoords").textContent = STATE.gps.lat
-        ? `${STATE.unit.nama_unit} • ${STATE.gps.lat.toFixed(5)}, ${STATE.gps.lon.toFixed(5)} (${STATE.gps.distance}m)`
-        : `${STATE.unit.nama_unit} • Dokumen Resmi`;
+        ? `GPS: ${STATE.gps.lat.toFixed(5)}, ${STATE.gps.lon.toFixed(5)} (Jarak: ${STATE.gps.distance}m)`
+        : `ID: ${STATE.karyawan.id_karyawan} • Dokumen Resmi`;
 
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
@@ -1808,22 +1835,89 @@ async function openRealtimeCamera(mode) {
       ctx.drawImage(video, 0, 0, outW, outH);
       ctx.restore();
 
-      // Strip watermark tipis transparan di bagian bawah (tidak menutupi wajah/objek)
-      const barH = Math.max(40, Math.round(outH * 0.058));
-      const padX = Math.max(12, Math.round(outW * 0.02));
-      const fontMain = Math.max(12, Math.round(outH * 0.017));
-      const fontSub = Math.max(10, Math.round(outH * 0.014));
+// Watermark Gaya Timemark (Clock In Badge + Gradien Halus)
+      const nowD = getNowWIB();
+      const jamStr = formatTimeHMS(nowD);
+      const tglStr = nowD.toLocaleDateString("id-ID", {
+        weekday: "long", day: "2-digit", month: "short", year: "numeric"
+      });
+      const isMasuk = STATE.cameraMode === "MASUK";
+      const badgeColor = isDoc ? "#E11D48" : (isMasuk ? "#F59E0B" : "#2563EB");
+      const badgeLabel = isDoc ? "SURAT DOKTER" : (isMasuk ? "ABSEN MASUK" : "ABSEN PULANG");
 
-      ctx.fillStyle = "rgba(15, 23, 42, 0.58)";
-      ctx.fillRect(0, outH - barH, outW, barH);
+      const wmScale = outW / 720;
+      const padX = 24 * wmScale;
+      const padBottom = 26 * wmScale;
 
-      const nowStr = `${formatDateYMD(getNowWIB())} ${formatTimeHMS(getNowWIB())} WIB`;
-      const topY = outH - barH + Math.round(barH * 0.43);
-      const botY = outH - Math.round(barH * 0.18);
+      // Gradien bayangan halus di bawah agar teks tetap kontras & wajah tidak tertutup
+      const gradH = 225 * wmScale;
+      const grad = ctx.createLinearGradient(0, outH - gradH, 0, outH);
+      grad.addColorStop(0, "rgba(0, 0, 0, 0)");
+      grad.addColorStop(1, "rgba(0, 0, 0, 0.72)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, outH - gradH, outW, gradH);
 
-      ctx.fillStyle = "#fde047";
-      ctx.font = `bold ${fontMain}px sans-serif`;
-      ctx.fillText(
+      const lineGap = 23 * wmScale;
+      const yGps = outH - padBottom;
+      const yUnit = yGps - lineGap;
+      const yDate = yUnit - lineGap;
+      const yName = yDate - (26 * wmScale);
+      const yBadge = yName - (52 * wmScale);
+
+      // Badge Status (Kiri) + Jam (Kanan)
+      const badgeFontSize = Math.round(19 * wmScale);
+      ctx.font = `800 ${badgeFontSize}px sans-serif`;
+      const statusW = ctx.measureText(badgeLabel).width + (22 * wmScale);
+      const badgeH = 38 * wmScale;
+      const radius = 8 * wmScale;
+
+      ctx.fillStyle = badgeColor;
+      drawRoundRect(ctx, padX, yBadge, statusW, badgeH, { tl: radius, bl: radius, tr: 0, br: 0 });
+      ctx.fill();
+
+      ctx.fillStyle = "#FFFFFF";
+      ctx.textBaseline = "middle";
+      ctx.fillText(badgeLabel, padX + (11 * wmScale), yBadge + badgeH / 2 + (1 * wmScale));
+
+      const timeFontSize = Math.round(21 * wmScale);
+      ctx.font = `800 ${timeFontSize}px monospace`;
+      const timeW = ctx.measureText(jamStr).width + (22 * wmScale);
+
+      ctx.fillStyle = "#FFFFFF";
+      drawRoundRect(ctx, padX + statusW, yBadge, timeW, badgeH, { tl: 0, bl: 0, tr: radius, br: radius });
+      ctx.fill();
+
+      ctx.fillStyle = "#0F172A";
+      ctx.fillText(jamStr, padX + statusW + (11 * wmScale), yBadge + badgeH / 2 + (1 * wmScale));
+
+      // Garis aksen vertikal di sebelah kiri detail info
+      const barTop = yName - (16 * wmScale);
+      const barBottom = yGps + (5 * wmScale);
+      ctx.fillStyle = badgeColor;
+      ctx.fillRect(padX, barTop, 5 * wmScale, barBottom - barTop);
+
+      // Teks Detail (Nama, Tanggal, Unit KDKMP, GPS)
+      const textX = padX + (15 * wmScale);
+      ctx.textBaseline = "alphabetic";
+
+      ctx.font = `800 ${Math.round(23 * wmScale)}px sans-serif`;
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillText(STATE.karyawan.nama_karyawan.toUpperCase(), textX, yName);
+
+      ctx.font = `600 ${Math.round(16 * wmScale)}px sans-serif`;
+      ctx.fillStyle = "#F1F5F9";
+      ctx.fillText(`${tglStr} WIB`, textX, yDate);
+
+      ctx.font = `700 ${Math.round(16 * wmScale)}px sans-serif`;
+      ctx.fillStyle = "#FDE68A";
+      ctx.fillText((STATE.unit.nama_unit || "KDKMP").toUpperCase(), textX, yUnit);
+
+      const gpsText = STATE.gps.lat
+        ? `GPS: ${STATE.gps.lat.toFixed(5)}, ${STATE.gps.lon.toFixed(5)} (Jarak: ${STATE.gps.distance}m)`
+        : `ID: ${STATE.karyawan.id_karyawan} • Dokumen Resmi`;
+      ctx.font = `500 ${Math.round(14 * wmScale)}px monospace`;
+      ctx.fillStyle = "#CBD5E1";
+      ctx.fillText(gpsText, textX, yGps);
         `${STATE.karyawan.nama_karyawan.toUpperCase()} • ${isDoc ? "SURAT DOKTER" : "ABSEN " + STATE.cameraMode} • ${nowStr}`,
         padX,
         topY
@@ -3085,6 +3179,19 @@ async function openRealtimeCamera(mode) {
         toast.style.opacity = "0";
         setTimeout(() => toast.remove(), 300);
       }, 4000);
+    }
+    function drawRoundRect(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r.tl, y);
+      ctx.lineTo(x + w - r.tr, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r.tr);
+      ctx.lineTo(x + w, y + h - r.br);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r.br, y + h);
+      ctx.lineTo(x + r.bl, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r.bl);
+      ctx.lineTo(x, y + r.tl);
+      ctx.quadraticCurveTo(x, y, x + r.tl, y);
+      ctx.closePath();
     }
   </script>
 </body>
